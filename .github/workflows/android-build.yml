@@ -12,42 +12,53 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Check project structure
+      - name: Find Android app module
+        id: project
+        shell: bash
         run: |
-          pwd
-          find . -maxdepth 5 -type f | sort
-          echo "===== Gradle files ====="
-          find . -name "settings.gradle*" -o -name "build.gradle*"
-
-      - name: Check Android tasks
-        run: |
-          if [ -f settings.gradle.kts ]; then
+          set -e
+          if [ -f app/build.gradle.kts ] || [ -f app/build.gradle ]; then
             DIR="."
-          elif [ -f AMtoCapCutConverter/settings.gradle.kts ]; then
+          elif [ -f AMtoCapCutConverter/app/build.gradle.kts ] || [ -f AMtoCapCutConverter/app/build.gradle ]; then
             DIR="AMtoCapCutConverter"
           else
-            echo "ERROR: settings.gradle.kts tidak ditemukan"
+            echo "Tidak menemukan modul Android app."
+            echo "Struktur file repository:"
+            find . -maxdepth 5 -type f | sort
             exit 1
           fi
-          cd "$DIR"
-          echo "Project directory: $DIR"
-          cat app/build.gradle.kts
-          gradle tasks --all
-          gradle :app:assembleDebug
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Menggunakan folder proyek: $DIR"
+          ls -la "$DIR"
+          ls -la "$DIR/app"
+
+      - name: Verify Android plugin and build APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          echo "===== settings.gradle.kts ====="
+          if [ -f settings.gradle.kts ]; then cat settings.gradle.kts; fi
+          echo "===== app build file ====="
+          if [ -f app/build.gradle.kts ]; then cat app/build.gradle.kts; else cat app/build.gradle; fi
+          gradle --no-daemon :app:tasks --all
+          gradle --no-daemon :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SUJ-PROJECT-APK
-          path: "**/app/build/outputs/apk/debug/app-debug.apk"
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
